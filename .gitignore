@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+output/
+tests/dc-*.json
+.autocode/wiki/history/
+.autocode/wiki/tasks/
+*.db

@@ -1,0 +1,13 @@
+{
+  "flags": {
+    "memory": {"description": "启用长期记忆，提升回答连贯性", "default": false},
+    "retry": {"description": "启用失败自动重试，提升稳定性", "default": false},
+    "advanced_search": {"description": "启用多源检索，提升信息覆盖", "default": false},
+    "serve_ui": {"description": "启动可视化仪表盘 UI 服务", "default": false},
+    "live_polling": {"description": "启用实时轮询状态更新", "default": false},
+    "flag_matrix": {"description": "启用 Flag 全排列矩阵模式", "default": false},
+    "iteration_mode": {"description": "启用自动迭代闭环模式", "default": false},
+    "browser": {"description": "启用浏览器交互（导航/快照/点击/提取）", "default": false},
+    "browser_console_check": {"description": "启用浏览器控制台错误检查", "default": false}
+  }
+}

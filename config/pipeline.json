@@ -1,0 +1,75 @@
+{
+  "name": "multi-agent-qa-pipeline",
+  "stages": [
+    {
+      "id": "marvis_search",
+      "agent": "demo",
+      "block_on_fail": true,
+      "depends_on": [],
+      "case": {
+        "id": "pipe-01",
+        "name": "Marvis检索阶段",
+        "task": "帮我查一下北京今天的天气并总结",
+        "flags_on": ["memory"],
+        "flags_off": ["retry"],
+        "assertions": [
+          {"type": "tool_triggered", "tool": "search", "expected": true},
+          {"type": "min_steps", "count": 3},
+          {"type": "workflow_finished", "expected": true}
+        ],
+        "acceptance": {
+          "criteria": "回答应提及天气信息并给出简洁总结。输出应完整、不空洞。",
+          "weight": 1.0
+        }
+      }
+    },
+    {
+      "id": "qclaw_validate",
+      "agent": "demo",
+      "block_on_fail": true,
+      "depends_on": ["marvis_search"],
+      "inherit": "marvis_search.final_output",
+      "case": {
+        "id": "pipe-02",
+        "name": "Qclaw验证阶段",
+        "task": "验证前序检索结果的正确性：请确认信息中不包含明显事实错误或矛盾",
+        "flags_on": ["retry"],
+        "flags_off": [],
+        "assertions": [
+          {"type": "min_steps", "count": 2},
+          {"type": "workflow_finished", "expected": true}
+        ],
+        "acceptance": {
+          "criteria": "验证输出应明确给出通过或发现问题，不应含糊其辞。检索结果需被二次校验。",
+          "weight": 1.0
+        }
+      }
+    },
+    {
+      "id": "browser_screenshot",
+      "agent": "demo",
+      "block_on_fail": false,
+      "depends_on": ["qclaw_validate"],
+      "case": {
+        "id": "pipe-03",
+        "name": "浏览器截图验证",
+        "task": "打开 dashboard 页面并截图确认页面可正常加载",
+        "flags_on": ["browser"],
+        "flags_off": ["retry"],
+        "assertions": [
+          {"type": "tool_triggered", "tool": "browser_navigate", "expected": true},
+          {"type": "min_steps", "count": 4}
+        ],
+        "acceptance": {
+          "criteria": "浏览器应成功导航到页面，页面加载正常，无控制台错误。",
+          "weight": 1.0
+        }
+      }
+    },
+    {
+      "id": "publish_gate",
+      "depends_on": ["marvis_search", "qclaw_validate"],
+      "gate": {"require_all_pass": true}
+    }
+  ]
+}

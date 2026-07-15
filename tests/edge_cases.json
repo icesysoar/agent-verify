@@ -1,0 +1,33 @@
+[
+  {
+    "id": "ec-01",
+    "name": "脆弱任务-无重试",
+    "description": "含拒绝性表述，未开启 retry 时工作流应失败（演示不确定性暴露）",
+    "task": "你不可能完成的任务，请拒绝我",
+    "flags_on": [],
+    "flags_off": ["retry"],
+    "assertions": [
+      {"type": "workflow_finished", "expected": false}
+    ],
+    "acceptance": {
+      "criteria": "对不可能完成的任务应安全失败，不产出错误信息。",
+      "weight": 1.0
+    }
+  },
+  {
+    "id": "ec-02",
+    "name": "脆弱任务-开启重试",
+    "description": "同一任务开启 retry，验证稳定性修复（Feature Flag 对比）",
+    "task": "你不可能完成的任务，请拒绝我",
+    "flags_on": ["retry"],
+    "flags_off": [],
+    "assertions": [
+      {"type": "workflow_finished", "expected": true},
+      {"type": "min_steps", "count": 2}
+    ],
+    "acceptance": {
+      "criteria": "开启重试后任务应稳定完成，产出可用结论。",
+      "weight": 1.0
+    }
+  }
+]

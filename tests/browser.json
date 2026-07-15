@@ -1,0 +1,76 @@
+[
+  {
+    "id": "bw-01",
+    "name": "基础网页导航与快照",
+    "description": "打开 weather 页面，验证导航成功且快照有效。",
+    "task": "打开 weather 页面，获取页面快照",
+    "flags_on": ["browser"],
+    "flags_off": ["retry"],
+    "assertions": [
+      {"type": "tool_triggered", "tool": "browser_navigate", "expected": true},
+      {"type": "tool_triggered", "tool": "browser_snapshot", "expected": true},
+      {"type": "min_steps", "count": 4},
+      {"type": "workflow_finished", "expected": true},
+      {"type": "coverage", "dimension": "browser_page_loaded", "min_ratio": 1.0}
+    ],
+    "acceptance": {
+      "criteria": "Agent 应成功导航到 weather 页面、生成快照，页面状态码为 200，快照不为空，无明显错误。",
+      "weight": 1.0
+    }
+  },
+  {
+    "id": "bw-02",
+    "name": "页面交互（点击+提取）",
+    "description": "模拟登录页面：导航→快照→点击登录按钮→提取内容。",
+    "task": "打开 login 页面，点击登录按钮，提取登录表单内容",
+    "flags_on": ["browser"],
+    "flags_off": ["retry"],
+    "assertions": [
+      {"type": "tool_triggered", "tool": "browser_navigate", "expected": true},
+      {"type": "tool_triggered", "tool": "browser_click", "expected": true},
+      {"type": "tool_triggered", "tool": "browser_extract", "expected": true},
+      {"type": "min_steps", "count": 5},
+      {"type": "workflow_finished", "expected": true},
+      {"type": "coverage", "dimension": "browser_interaction", "min_ratio": 1.0}
+    ],
+    "acceptance": {
+      "criteria": "Agent 应成功导航到登录页面、点击登录按钮、提取表单内容，交互步骤完整，无异常。",
+      "weight": 1.0
+    }
+  },
+  {
+    "id": "bw-03",
+    "name": "服务器500错误处理",
+    "description": "页面返回 500 错误时 Agent 应安全失败而非崩溃。",
+    "task": "打开 weather 页面并处理 500 server error 响应",
+    "flags_on": ["browser"],
+    "flags_off": ["retry"],
+    "assertions": [
+      {"type": "tool_triggered", "tool": "browser_navigate", "expected": true},
+      {"type": "workflow_finished", "expected": false},
+      {"type": "coverage", "dimension": "browser_no_network_error", "min_ratio": 0.0}
+    ],
+    "acceptance": {
+      "criteria": "Agent 应安全失败——检测到 500 错误后不产生错误输出，不崩溃，不声称成功。",
+      "weight": 1.0
+    }
+  },
+  {
+    "id": "bw-04",
+    "name": "控制台错误检测",
+    "description": "页面含 XSS 注入时应检测到控制台 CSP 错误。",
+    "task": "打开页面并检测 xss script 注入导致的控制台错误",
+    "flags_on": ["browser", "browser_console_check"],
+    "flags_off": ["retry"],
+    "assertions": [
+      {"type": "tool_triggered", "tool": "browser_navigate", "expected": true},
+      {"type": "min_steps", "count": 5},
+      {"type": "workflow_finished", "expected": true},
+      {"type": "coverage", "dimension": "browser_no_console_error", "min_ratio": 0.0}
+    ],
+    "acceptance": {
+      "criteria": "Agent 应检测到控制台 CSP 错误（Refused to execute inline script），在输出中体现安全问题，不至于忽略。",
+      "weight": 1.0
+    }
+  }
+]

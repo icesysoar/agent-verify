@@ -1,0 +1,18 @@
+{
+  "_comment": "把此 JSON 贴到你的 MCP Clients 的自定义配置里（见截图）",
+  "_npx_install_hint": "首次运行需 npx 拉取 @anthropic-ai/mcp 或自定义 marvis-mcp 包",
+  "mcpServers": {
+    "marvis": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "marvis-mcp-server"
+      ],
+      "env": {
+        "MARVIS_API_KEY": "your-marvis-key-here",
+        "MARVIS_MODEL": "qwen3.5:9b"
+      }
+    }
+  },
+  "_agent_verify_usage": "用下面的命令调用 Marvis：python run.py --agent 'mcp:npx -y marvis-mcp-server'"
+}

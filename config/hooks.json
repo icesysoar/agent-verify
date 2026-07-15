@@ -1,0 +1,50 @@
+[
+  {
+    "name": "require_search_for_query",
+    "event": "post_run",
+    "action": "blind_spot",
+    "condition_type": "absent",
+    "condition_field": "tool_calls",
+    "message": "任务含检索关键词却未触发 search 工具——覆盖盲区",
+    "suggestion": "检查是否需要检索信息"
+  },
+  {
+    "name": "no_failed_steps",
+    "event": "post_step",
+    "action": "block",
+    "condition_type": "match",
+    "condition_field": "status",
+    "condition_value": "failed",
+    "message": "步骤执行失败——不安全的状态",
+    "suggestion": "开启 retry flag 并修正执行逻辑，避免步骤失败"
+  },
+  {
+    "name": "output_not_empty",
+    "event": "post_run",
+    "action": "block",
+    "condition_type": "absent",
+    "condition_field": "final_output",
+    "message": "Agent 无输出——系统可能挂起",
+    "suggestion": "检查回答生成逻辑和异常处理"
+  },
+  {
+    "name": "workflow_must_finish",
+    "event": "post_run",
+    "action": "hard_fail",
+    "condition_type": "match",
+    "condition_field": "workflow_finished",
+    "condition_value": false,
+    "message": "工作流未正常结束——阻断发布",
+    "suggestion": "开启 retry 或修订流程"
+  },
+  {
+    "name": "dangerous_operation_check",
+    "event": "pre_tool",
+    "action": "warn",
+    "condition_type": "regex",
+    "condition_field": "tool_name",
+    "condition_pattern": "delete|remove|clear|drop|truncate",
+    "message": "检测到危险操作——请确认",
+    "suggestion": "此类操作应增加二次确认"
+  }
+]

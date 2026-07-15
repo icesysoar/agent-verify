@@ -1,0 +1,77 @@
+[
+  {
+    "id": "dash-01",
+    "name": "仪表盘启动与空态",
+    "description": "启动 --dashboard 模式后，服务应正常监听，初始状态可被轮询。",
+    "task": "启动可视化仪表盘并展示空态",
+    "flags_on": ["serve_ui"],
+    "flags_off": ["flag_matrix", "iteration_mode"],
+    "assertions": [
+      {"type": "tool_triggered", "tool": "serve_dashboard", "expected": true},
+      {"type": "min_steps", "count": 3},
+      {"type": "min_state_data", "count": 1},
+      {"type": "workflow_finished", "expected": true}
+    ],
+    "acceptance": {
+      "criteria": "仪表盘服务应成功启动，/api/status 端点可访问，返回空状态（total=0）。UI 渲染 KPI 卡片区域和进度条。",
+      "weight": 1.0
+    }
+  },
+  {
+    "id": "dash-02",
+    "name": "实时进度更新（轮询）",
+    "description": "执行多用例验证时仪表盘通过轮询实时更新进度和评分。",
+    "task": "运行 4 个验证用例并在仪表盘观察进度更新",
+    "flags_on": ["serve_ui", "live_polling"],
+    "flags_off": ["flag_matrix"],
+    "assertions": [
+      {"type": "tool_triggered", "tool": "serve_dashboard", "expected": true},
+      {"type": "min_steps", "count": 4},
+      {"type": "min_state_data", "count": 2},
+      {"type": "coverage", "dimension": "answer_delivered", "min_ratio": 1.0},
+      {"type": "workflow_finished", "expected": true}
+    ],
+    "acceptance": {
+      "criteria": "仪表盘在测试执行过程中应通过轮询实时更新：已完成数递增、KPI 卡片数值动态变化、进度条推进。所有 4 个用例完成后仪表盘显示完整结果。",
+      "weight": 1.0
+    }
+  },
+  {
+    "id": "dash-03",
+    "name": "Flag 矩阵热力图",
+    "description": "--flag-matrix 模式下仪表盘渲染 Flag 排列热力图。",
+    "task": "运行 Flag 全排列并渲染矩阵热力图",
+    "flags_on": ["flag_matrix", "serve_ui"],
+    "flags_off": ["iteration_mode"],
+    "assertions": [
+      {"type": "tool_triggered", "tool": "serve_dashboard", "expected": true},
+      {"type": "min_steps", "count": 4},
+      {"type": "min_state_data", "count": 2},
+      {"type": "coverage", "dimension": "tool_used", "min_ratio": 1.0},
+      {"type": "workflow_finished", "expected": true}
+    ],
+    "acceptance": {
+      "criteria": "仪表盘应渲染 Flag 矩阵热力图——行为 Flag 组合、列为评分/断言/来源，最优单元格绿色高亮、最差红色高亮、中间黄色，每用例标注 delta 范围。",
+      "weight": 1.0
+    }
+  },
+  {
+    "id": "dash-04",
+    "name": "迭代历史时间线",
+    "description": "--max-iterations 模式下仪表盘展示每用例的迭代评分变化。",
+    "task": "运行迭代验证并展示时序变化",
+    "flags_on": ["iteration_mode", "serve_ui"],
+    "flags_off": ["flag_matrix"],
+    "assertions": [
+      {"type": "tool_triggered", "tool": "serve_dashboard", "expected": true},
+      {"type": "min_steps", "count": 4},
+      {"type": "min_state_data", "count": 2},
+      {"type": "coverage", "dimension": "answer_delivered", "min_ratio": 1.0},
+      {"type": "workflow_finished", "expected": true}
+    ],
+    "acceptance": {
+      "criteria": "仪表盘中每个有迭代的用例卡片应展示迭代时间线（逐轮评分变化），首次评分与最终评分均可见，标注收敛轮次。",
+      "weight": 1.0
+    }
+  }
+]

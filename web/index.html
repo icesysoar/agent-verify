@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="zh" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<meta http-equiv="Pragma" content="no-cache">
+<title>Agent Verify Dashboard v2</title>
+<link rel="stylesheet" href="css/app.css">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+</head>
+<body>
+
+<!-- Sidebar -->
+<aside class="sidebar">
+  <div class="sidebar-logo">
+    <span class="dot"></span> Agent Verify
+  </div>
+
+  <button class="nav-item active" data-page="dashboard">
+    <span class="icon">&#9783;</span> Dashboard
+  </button>
+  <button class="nav-item" data-page="reports">
+    <span class="icon">&#9776;</span> Reports
+  </button>
+  <button class="nav-item" data-page="chat">
+    <span class="icon">&#9997;</span> Chat
+  </button>
+
+  <div class="sidebar-footer">
+    <div class="theme-toggle">
+      主题 <button class="theme-switch" id="theme-toggle"></button>
+    </div>
+    <div class="sidebar-version">v1.1.0</div>
+  </div>
+</aside>
+
+<!-- Main Content -->
+<main class="main">
+
+  <!-- Status Bar -->
+  <div class="status-bar" id="status-bar">
+    <span class="status-dot"></span>等待测试启动...
+  </div>
+
+  <!-- Dashboard Page -->
+  <div class="page active" id="page-dashboard">
+    <div class="page-title">Dashboard</div>
+    <div class="page-subtitle">实时验证监控 &middot; 自动刷新</div>
+    <div id="dash-content">
+      <div id="dash-progress"></div>
+      <div class="empty-state">
+        <span class="icon">&#9881;</span>
+        等待验证任务启动...<br>
+        <span style="font-size:12px;color:var(--text-tertiary)">执行 python run.py --dashboard 开始</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Reports Page -->
+  <div class="page" id="page-reports">
+    <div class="page-title">Reports</div>
+    <div class="page-subtitle">历史运行记录</div>
+    <div id="reports-list">
+      <div class="empty-state">
+        <span class="icon">&#128196;</span>
+        暂无运行记录
+      </div>
+    </div>
+  </div>
+
+  <!-- Chat Page -->
+  <div class="page" id="page-chat">
+    <div class="page-title">AI Chat</div>
+    <div class="page-subtitle" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+      <span>与本地 AI 对话，分析验证报告</span>
+      <select class="model-selector" id="model-selector" style="display:none">
+        <option value="">加载中...</option>
+      </select>
+    </div>
+
+    <div class="chat-container">
+      <div class="chat-messages" id="chat-messages">
+        <div class="chat-msg assistant">
+          你好！我可以帮你分析验证报告、解释失败原因、建议修复方向。<br><br>
+          当前上下文会自动包含最新的 Scorecard 数据。<br><br>
+          试试问我：<br>
+          &bull; "总结这次验证结果"<br>
+          &bull; "为什么 case-02 失败了？"<br>
+          &bull; "这些 Flag 组合哪个最优？"
+        </div>
+      </div>
+      <div class="chat-input-area">
+        <textarea class="chat-input" id="chat-input" rows="1" placeholder="输入问题，分析当前报告..."></textarea>
+        <button class="btn btn-primary" id="chat-send">发送</button>
+      </div>
+    </div>
+  </div>
+
+</main>
+
+<script src="js/api.js?v=5"></script>
+<script src="js/app.js?v=5"></script>
+<script src="js/dashboard.js?v=5"></script>
+<script src="js/reports.js?v=5"></script>
+<script src="js/chat.js?v=5"></script>
+</body>
+</html>
