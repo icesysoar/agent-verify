@@ -7,15 +7,16 @@ AI Agent 自动化验证框架——任何 Agent 接入后自动获得测试设�
 | 项 | 值 |
 |---|-----|
 | 名称 | agent-verify |
-| 版本 | 1.0.0 |
+| 版本 | 2.0.0 |
 | 入口 | `python run.py` |
 | MCP 入口 | `python agent_verify_mcp_server.py` |
-| 仪表盘 | `python run.py --dashboard` (localhost:8765) |
-| 技能仓库 | `.workbuddy/skills/agent-verify/SKILL.md` |
+| 仪表盘 | `python run.py --dashboard` (localhost:19999) |
+| 技能仓库 | `skills/agent-verify/SKILL.md` |
 | Wiki 真相源 | `.autocode/wiki/` |
-| 证据账本 | `output/evidence.db` (SQLite) |
-| 设计模式库 | `agent_verify/pattern_library.py` |
-| Ollama 裁判 | `qwen3.6-35b-uncensored:IQ2_M` |
+| 证据账本 | `output/evidence.db` (SQLite v2, WAL + stale 追踪) |
+| Agent 记忆 | `output/agent_memory.db` (SQLite, 4表画像+弱项+趋势) |
+| 设计模式库 | `agent_verify/pattern_library.py` (含 Curator 生命周期) |
+| 后台审查 | `output/reviews/` (daemon 线程异步审查报告) |
 
 ## 项目结构
 
@@ -23,11 +24,18 @@ AI Agent 自动化验证框架——任何 Agent 接入后自动获得测试设�
 agent-verify/
 ├── run.py                          # CLI 入口
 ├── agent_verify_mcp_server.py      # MCP Server (5 tools)
-├── agent_verify/                   # 核心引擎
-│   ├── verify_core.py             # 单用例验证逻辑
-│   ├── runner.py                  # CLI + Pipeline + CI
+├── agent_verify/                   # 核心引擎 (31 个模块, ~7900 行)
+│   ├── verify_core.py             # 单用例验证逻辑 (v3: stale + loop + memory)
+│   ├── runner.py                  # CLI + Pipeline + CI + Schedule
 │   ├── pipeline.py                # 多 Agent DAG 编排
 │   ├── case.py                    # 测试用例模型
+│   ├── evidence.py                # 证据账本 v2 (stale 追踪 + 时效性)
+│   ├── agent_memory.py            # Agent 行为记忆 (画像+弱项+趋势)
+│   ├── error_classifier.py        # 结构化错误分类 (30+ 类型)
+│   ├── sub_verifier.py            # 子代理隔离 (独立 run_id + 并行)
+│   ├── background_review.py       # 后台异步审查 (daemon 线程)
+│   ├── atomic.py                  # 原子写入 v2 (权限保留 + EXDEV fallback)
+│   ├── truthy.py                  # 共享布尔转换 (集中化解析)
 │   ├── flags.py                   # Feature Flag 管理
 │   ├── assertion.py               # 第一层：确定性断言
 │   ├── supervisor.py              # 第二层：LLM 裁判

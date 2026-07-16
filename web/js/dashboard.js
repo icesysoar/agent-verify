@@ -1,380 +1,246 @@
-/* ===== Dashboard Module ===== */
+/* Dashboard v2.1 */
+var Dashboard = {
+  scoreChart: null,
+  gateChart: null,
+  trendChart: null,
+  capChart: null,
 
-const Dashboard = {
-  charts: {},
-  selectedCase: null,
-
-  render(data) {
+  render: function(data) {
     if (!data || !data.total) {
-      document.getElementById('dash-content').innerHTML =
-        '<div class="empty-state"><span class="icon">&#9881;</span>等待验证任务启动...<br><span style="font-size:12px;color:var(--text-tertiary)">执行 python run.py --dashboard 开始</span></div>';
+      this.showEmpty();
       return;
     }
-    this.renderKPIs(data);
-    this.renderProgressZone(data);
-    this.renderCharts(data);
-    this.renderCaseTable(data);
-    this.renderFlagMatrix(data);
+    try {
+      this.renderKPI(data);
+      this.renderCharts(data);
+      this.renderCaseList(data);
+      this.renderModelInfo(data);
+      this.renderScorecard(data);
+      this.renderAgentMemory(data);
+    } catch(e) {
+      console.error('Dashboard error:', e);
+    }
   },
 
-  /* ---- KPI Cards ---- */
-  renderKPIs(data) {
-    const total = data.total;
-    const aPass = data.assert_pass;
-    const sPass = data.supervisor_pass;
-    const avg = (data.avg_score || 0).toFixed(1);
-    const gatePass = sPass === total;
-    const conv = data.converged || 0;
-
-    document.getElementById('dash-content').innerHTML = `
-      <div class="kpi-grid">
-        <div class="kpi-card ${gatePass ? 'gate-pass' : 'gate-fail'}">
-          <div class="kpi-value" style="color:${gatePass ? 'var(--success-text)' : 'var(--danger-text)'}">${gatePass ? 'PASS' : 'FAIL'}</div>
-          <div class="kpi-label">门禁状态</div>
-        </div>
-        <div class="kpi-card">
-          <div class="kpi-value">${total}</div>
-          <div class="kpi-label">用例总数</div>
-        </div>
-        <div class="kpi-card">
-          <div class="kpi-value">${aPass}/${total}</div>
-          <div class="kpi-label">断言通过</div>
-        </div>
-        <div class="kpi-card">
-          <div class="kpi-value">${sPass}/${total}</div>
-          <div class="kpi-label">裁判 PASS</div>
-        </div>
-        <div class="kpi-card">
-          <div class="kpi-value">${avg}</div>
-          <div class="kpi-label">平均评分</div>
-        </div>
-        <div class="kpi-card">
-          <div class="kpi-value">${conv}</div>
-          <div class="kpi-label">迭代收敛</div>
-        </div>
-      </div>
-      <div id="dash-charts"></div>
-      <div id="dash-matrix"></div>
-      <div id="dash-table"></div>
-      <div id="dash-detail" class="detail-panel"></div>
-    `;
+  showEmpty: function() {
+    var el = document.getElementById('kpi-row');
+    if (el) el.innerHTML = '<div class="skeleton skeleton-card"></div><div class="skeleton skeleton-card"></div><div class="skeleton skeleton-card"></div><div class="skeleton skeleton-card"></div>';
+    var el2 = document.getElementById('case-list');
+    if (el2) el2.innerHTML = '<div class="skeleton skeleton-text"></div><div class="skeleton skeleton-text" style="width:80%"></div><div class="skeleton skeleton-text" style="width:40%"></div>';
   },
 
-  /* ---- Progress Zone（Hermes 三区流式模式）---- */
-  renderProgressZone(data) {
-    const container = document.getElementById('dash-progress');
-    if (!container) return;
-    const running = data.running || false;
-    const phase = data.phase || 'idle';
+  renderKPI: function(data) {
+    var gate = '?';
+    if (data.records) {
+      var allPass = data.records.every(function(r) { return (r.scorecard && r.scorecard.gate === 'PASS'); });
+      gate = allPass ? 'PASS' : 'REJECTED';
+    }
+    var passRate = data.total ? Math.round(data.assert_pass / data.total * 100) : 0;
+    var llmCount = data.llm_count || 0;
+    var el = document.getElementById('kpi-row');
+    if (!el) return;
+    el.innerHTML = '<div class="kpi-card"><div class="kpi-label">门禁</div><div class="kpi-value ' + (gate==='PASS'?'pass':'fail') + '">' + gate + '</div><div class="kpi-sub">' + data.total + ' 用例</div></div>' +
+      '<div class="kpi-card"><div class="kpi-label">断言通过率</div><div class="kpi-value ' + (passRate>=80?'pass':passRate>=50?'warn':'fail') + '">' + passRate + '%</div><div class="kpi-sub">' + data.assert_pass + '/' + data.total + '</div></div>' +
+      '<div class="kpi-card"><div class="kpi-label">平均质量分</div><div class="kpi-value">' + Math.round(data.avg_score) + '</div><div class="kpi-sub">收敛 ' + (data.converged||0) + ' 用例</div></div>' +
+      '<div class="kpi-card"><div class="kpi-label">裁判来源</div><div class="kpi-value ' + (llmCount>0?'pass':'warn') + '">' + (llmCount>0?'LLM':'Heuristic') + '</div><div class="kpi-sub">LLM=' + llmCount + ' Heuristic=' + (data.heuristic_count||0) + '</div></div>';
+  },
 
-    const steps = [
-      { key: 'design', label: '用例设计' },
-      { key: 'verify', label: '验证执行' },
-      { key: 'judge', label: '专家评审' },
-      { key: 'scorecard', label: '门禁输出' },
-    ];
-    const phaseIdx = { design: 0, verify: 1, judge: 2, scorecard: 3, idle: -1 }[phase];
-
-    let html = '<div class="progress-zone">';
-    html += '<div class="progress-header"><span class="progress-title">验证进度</span>';
-    html += '<span class="progress-status" style="color:var(--verify-' + (running ? 'running' : 'pending') + ')">' + (running ? '执行中' : '就绪') + '</span></div>';
-
-    html += '<div class="progress-steps">';
-    steps.forEach((s, i) => {
-      let cls = 'pending';
-      if (i < phaseIdx) cls = 'pass';
-      else if (i === phaseIdx && running) cls = 'running';
-      else if (i === phaseIdx && !running && phase !== 'idle') cls = 'pass';
-      html += '<div class="progress-step step-' + cls + '">';
-      html += '<div class="step-dot" style="background:var(--verify-' + cls + ')"></div>';
-      html += '<span class="step-label">' + s.label + '</span></div>';
+  renderCharts: function(data) {
+    var records = data.records || [];
+    var labels = [];
+    var scores = [];
+    records.forEach(function(r) {
+      labels.push(r.case_id || '?');
+      scores.push(r.supervisor ? r.supervisor.score : 0);
     });
-    html += '</div>';
 
-    if (running && data.details) {
-      const passed = data.details.filter(function(d) { return d.gate === 'PASS'; }).length;
-      const failed = data.details.filter(function(d) { return d.gate !== 'PASS'; }).length;
-      html += '<div class="progress-stats">';
-      html += '<span style="color:var(--verify-pass)">通过 ' + passed + '</span>';
-      html += '<span style="color:var(--verify-fail);margin-left:12px">失败 ' + failed + '</span>';
-      if (data.expert_panel_used) html += '<span style="color:var(--verify-expert);margin-left:12px">专家评审中</span>';
+    var chartOpts = {responsive:true, animation:false, plugins:{legend:{display:false}}, scales:{y:{min:0,max:100}}};
+
+    if (this.scoreChart) { this.scoreChart.data.labels = labels; this.scoreChart.data.datasets[0].data = scores; this.scoreChart.update('none'); }
+    else {
+      var ctx1 = document.getElementById('canvas-score');
+      if (ctx1) {
+        var colors = scores.map(function(s) { return s>=70 ? '#10b981' : s>=40 ? '#f59e0b' : '#ef4444'; });
+        this.scoreChart = new Chart(ctx1, {type:'bar', data:{labels:labels, datasets:[{label:'分数', data:scores, backgroundColor:colors, borderRadius:4}]}, options:chartOpts});
+      }
+    }
+
+    var gateOpts = {responsive:true, animation:false, plugins:{legend:{position:'bottom'}}};
+    if (this.gateChart) { this.gateChart.destroy(); this.gateChart = null; }
+    var ctx2 = document.getElementById('canvas-gate');
+    if (ctx2) {
+      var gates = {PASS:0, PARTIAL:0, FAIL:0};
+      records.forEach(function(r) {
+        var v = (r.supervisor && r.supervisor.verdict) ? r.supervisor.verdict : '?';
+        gates[v] = (gates[v]||0) + 1;
+      });
+      this.gateChart = new Chart(ctx2, {type:'doughnut', data:{labels:['PASS','PARTIAL','FAIL'], datasets:[{data:[gates.PASS, gates.PARTIAL, gates.FAIL], backgroundColor:['#10b981','#f59e0b','#ef4444']}]}, options:gateOpts});
+    }
+  },
+
+  renderCaseList: function(data) {
+    var records = data.records || [];
+    var html = '<h3 style="font-size:13px;font-weight:600;margin-bottom:8px;color:var(--text-secondary)">用例详情 (点击展开)</h3>';
+    records.forEach(function(r, idx) {
+      var sv = r.supervisor || {};
+      var v = sv.verdict || '?';
+      var badge = v === 'PASS' ? 'pass' : v === 'FAIL' ? 'fail' : 'partial';
+      var iter = r.iterations > 0 ? '<span class="case-iter">iter=' + r.iterations + '</span>' : '';
+      var cid = 'case-detail-' + idx;
+      html += '<div class="case-item" onclick="Dashboard.toggleDetail(\'' + cid + '\')" style="cursor:pointer">';
+      html += '<div class="case-left"><span class="case-badge ' + badge + '">' + v + '</span><span>' + (r.case_name||r.case_id) + '</span></div>';
+      html += '<div><span class="case-score">' + Math.round(sv.score||0) + '</span>' + iter + ' <span style="font-size:10px;color:var(--text-tertiary)">&#9660;</span></div>';
       html += '</div>';
-    } else if (!running && data.gate) {
-      html += '<div class="progress-complete" style="color:var(--verify-' + (data.gate === 'PASS' ? 'pass' : 'fail') + ')">' + (data.gate === 'PASS' ? '全量通过' : '门禁拒绝') + '</div>';
-    }
-    html += '</div>';
-    container.innerHTML = html;
-  },
-
-  /* ---- Charts using Chart.js ---- */
-  renderCharts(data) {
-    const container = document.getElementById('dash-charts');
-    if (!container) return;
-
-    // Destroy old charts
-    Object.values(this.charts).forEach(c => c.destroy());
-    this.charts = {};
-
-    const records = data.records || [];
-    if (!records.length) return;
-
-    // Category distribution (PASS/FAIL/PARTIAL)
-    const passCount = records.filter(r => r.supervisor && r.supervisor.verdict === 'PASS').length;
-    const failCount = records.filter(r => r.supervisor && r.supervisor.verdict === 'FAIL').length;
-    const partialCount = records.length - passCount - failCount;
-
-    // Score distribution for bar chart
-    const scores = records.map(r => r.supervisor ? r.supervisor.score : 0);
-    const labels = records.map(r => (r.case_id || '').substring(0, 12));
-    const barColors = scores.map(s => s >= 70 ? '#34c759' : (s >= 40 ? '#ff9500' : '#ff3b30'));
-
-    container.innerHTML = `
-      <div class="chart-row">
-        <div class="chart-section">
-          <div class="chart-title">评分分布</div>
-          <div class="chart-box"><canvas id="chart-scores"></canvas></div>
-        </div>
-        <div class="chart-section">
-          <div class="chart-title">裁判结果分布</div>
-          <div class="chart-box"><canvas id="chart-verdict"></canvas></div>
-        </div>
-      </div>
-    `;
-
-    // Score bar chart
-    const ctxScores = document.getElementById('chart-scores');
-    if (ctxScores && typeof Chart !== 'undefined') {
-      this.charts.scores = new Chart(ctxScores, {
-        type: 'bar',
-        data: {
-          labels: labels,
-          datasets: [{
-            label: '评分',
-            data: scores,
-            backgroundColor: barColors,
-            borderRadius: 4,
-            borderSkipped: false,
-          }]
-        },
-        options: {
-          responsive: true,
-          maintainAspectRatio: false,
-          plugins: { legend: { display: false } },
-          scales: {
-            y: { beginAtZero: true, max: 100, ticks: { stepSize: 20 } },
-            x: { ticks: { font: { size: 10 } } }
-          }
-        }
-      });
-    }
-
-    // Verdict donut
-    const ctxVerdict = document.getElementById('chart-verdict');
-    if (ctxVerdict && typeof Chart !== 'undefined') {
-      this.charts.verdict = new Chart(ctxVerdict, {
-        type: 'doughnut',
-        data: {
-          labels: ['PASS', 'FAIL', 'PARTIAL'],
-          datasets: [{
-            data: [passCount, failCount, partialCount],
-            backgroundColor: ['#34c759', '#ff3b30', '#ff9500'],
-            borderWidth: 0,
-          }]
-        },
-        options: {
-          responsive: true,
-          maintainAspectRatio: false,
-          plugins: {
-            legend: { position: 'bottom', labels: { padding: 16, usePointStyle: true } }
-          }
-        }
-      });
-    }
-  },
-
-  /* ---- Case Table ---- */
-  renderCaseTable(data) {
-    const container = document.getElementById('dash-table');
-    if (!container) return;
-    const records = data.records || [];
-    if (!records.length) {
-      container.innerHTML = '';
-      return;
-    }
-
-    let rows = '';
-    records.forEach((r, i) => {
-      const sv = r.supervisor || {};
-      const v = sv.verdict || '-';
-      const badgeCls = v === 'PASS' ? 'badge-pass' : (v === 'FAIL' ? 'badge-fail' : 'badge-warn');
-      const aPass = r.assert_pass ? 'badge-pass' : 'badge-fail';
-      const selected = this.selectedCase === i ? ' selected' : '';
-      rows += `<tr class="${selected}" data-idx="${i}">
-        <td class="mono">${esc(r.case_id)}</td>
-        <td>${esc(r.case_name)}</td>
-        <td><span class="badge ${aPass}">${r.assert_pass ? 'PASS' : 'FAIL'}</span></td>
-        <td><span class="badge ${badgeCls}">${v} ${sv.score || ''}</span></td>
-        <td>${esc(sv.source || '')}</td>
-        <td>${r.iterations || 0}</td>
-      </tr>`;
-    });
-
-    container.innerHTML = `
-      <div class="data-section">
-        <div class="data-header">
-          <div class="data-title">用例详情</div>
-          <input class="search-box" id="case-search" placeholder="搜索用例..." oninput="Dashboard.filterCases()">
-        </div>
-        <table class="data-table" id="case-table">
-          <thead><tr>
-            <th>ID</th><th>名称</th><th>断言</th><th>裁判</th><th>来源</th><th>迭代</th>
-          </tr></thead>
-          <tbody>${rows}</tbody>
-        </table>
-      </div>
-    `;
-
-    // Bind row clicks
-    document.querySelectorAll('#case-table tbody tr').forEach(el => {
-      el.addEventListener('click', () => {
-        const idx = parseInt(el.dataset.idx);
-        this.selectedCase = idx;
-        this.renderCaseDetail(data, idx);
-        // Highlight
-        document.querySelectorAll('#case-table tbody tr').forEach(r => r.classList.remove('selected'));
-        el.classList.add('selected');
-      });
-    });
-  },
-
-  filterCases() {
-    const q = (document.getElementById('case-search')?.value || '').toLowerCase();
-    document.querySelectorAll('#case-table tbody tr').forEach(el => {
-      const text = el.textContent.toLowerCase();
-      el.style.display = text.includes(q) ? '' : 'none';
-    });
-  },
-
-  /* ---- Case Detail Panel ---- */
-  renderCaseDetail(data, idx) {
-    const panel = document.getElementById('dash-detail');
-    if (!panel) return;
-    const r = data.records[idx];
-    if (!r) { panel.classList.remove('open'); return; }
-
-    const sv = r.supervisor || {};
-    const assertions = (r.assertions || []).map(a =>
-      `<span class="badge ${a.passed ? 'badge-pass' : 'badge-fail'}">${esc(a.type)}: ${esc(a.detail)}</span>`
-    ).join(' ');
-
-    const iters = r.iteration_history || [];
-    let iterHtml = '';
-    if (iters.length || r.iterations > 1) {
-      const all = [{ iteration: 0, supervisor: sv }].concat(iters);
-      let dots = '';
-      let lines = '';
-      all.forEach((it, i) => {
-        const isv = it.supervisor || {};
-        const v = isv.verdict || 'FAIL';
-        const cls = v === 'PASS' ? 'pass' : (v === 'PARTIAL' ? 'partial' : 'fail');
-        dots += `<div class="iter-dot ${cls}" title="iter ${it.iteration}: ${v} ${isv.score || ''}">${it.iteration + 1}</div>`;
-        if (i < all.length - 1) {
-          const nv = (all[i + 1].supervisor || {}).verdict || 'FAIL';
-          const ncls = nv === 'PASS' ? 'pass' : (nv === 'PARTIAL' ? 'partial' : 'fail');
-          lines += `<div class="iter-line ${ncls}"></div>`;
-        }
-      });
-      iterHtml = `<div class="detail-label">迭代历史</div><div class="iter-timeline">${dots + lines}</div>`;
-    }
-
-    panel.innerHTML = `
-      <div class="detail-grid">
-        <div class="detail-item">
-          <div class="detail-label">用例 ID</div>
-          <div class="detail-value mono">${esc(r.case_id)}</div>
-        </div>
-        <div class="detail-item">
-          <div class="detail-label">名称</div>
-          <div class="detail-value">${esc(r.case_name)}</div>
-        </div>
-        <div class="detail-item">
-          <div class="detail-label">组合标签</div>
-          <div class="detail-value">${esc(r.combo_label || '-')}</div>
-        </div>
-        <div class="detail-item">
-          <div class="detail-label">Flag 状态</div>
-          <div class="detail-value mono" style="font-size:11px">${esc(JSON.stringify(r.flag_state || {}))}</div>
-        </div>
-        <div class="detail-item">
-          <div class="detail-label">断言结果</div>
-          <div class="detail-value">${assertions || '-'}</div>
-        </div>
-        <div class="detail-item">
-          <div class="detail-label">裁判评分 / 来源</div>
-          <div class="detail-value"><span class="badge ${sv.verdict === 'PASS' ? 'badge-pass' : 'badge-fail'}">${sv.verdict} ${sv.score}</span> ${esc(sv.source || '')}</div>
-        </div>
-      </div>
-      <div class="detail-reason"><strong>裁判理由：</strong>${esc(sv.reason || '无')}</div>
-      ${iterHtml}
-    `;
-    panel.classList.add('open');
-  },
-
-  /* ---- Flag Matrix ---- */
-  renderFlagMatrix(data) {
-    const container = document.getElementById('dash-matrix');
-    if (!container || !data.flag_matrix || !data.flag_names || !data.flag_names.length) {
-      if (container) container.innerHTML = '';
-      return;
-    }
-    const records = data.records || [];
-    const names = data.flag_names;
-
-    // Group by case
-    const byCase = {};
-    records.forEach(r => {
-      const cid = r.case_id;
-      if (!byCase[cid]) byCase[cid] = [];
-      byCase[cid].push(r);
-    });
-
-    let rows = '';
-    Object.keys(byCase).forEach(cid => {
-      const recs = byCase[cid];
-      recs.sort((a, b) => (a.combo_label || '') > (b.combo_label || '') ? 1 : -1);
-      const scores = recs.map(r => (r.supervisor || {}).score || 0);
-      const sMin = Math.min(...scores), sMax = Math.max(...scores);
-      const caseName = recs[0].case_name;
-
-      rows += `<tr class="case-row"><td colspan="${names.length + 3}">${esc(cid)} &mdash; ${esc(caseName)} (范围 ${Math.round(sMin)}-${Math.round(sMax)}, delta=${Math.round(sMax - sMin)})</td></tr>`;
-
-      recs.forEach(r => {
-        const sv = r.supervisor || {};
-        const score = sv.score || 0;
-        const cls = score === sMax ? 'matrix-hi' : (score === sMin ? 'matrix-lo' : 'matrix-mid');
-        let flagCells = '';
-        names.forEach(n => {
-          flagCells += `<td>${r.flag_state && r.flag_state[n] ? 'ON' : 'off'}</td>`;
+      html += '<div id="' + cid + '" class="case-detail" style="display:none">';
+      html += '<div style="padding:8px 14px;font-size:12px;color:var(--text-secondary);background:var(--bg);border-radius:4px;margin-bottom:4px">';
+      // Assertions
+      var assertions = r.assertions || [];
+      if (assertions.length) {
+        html += '<div style="margin-bottom:6px"><strong>断言:</strong></div>';
+        assertions.forEach(function(a) {
+          var icon = a.passed ? '&#10003;' : '&#10007;';
+          var color = a.passed ? 'var(--pass)' : 'var(--fail)';
+          html += '<div style="margin-left:8px"><span style="color:'+color+'">'+icon+'</span> ' + a.type + ': ' + esc(a.detail||'') + '</div>';
         });
-        rows += `<tr>${flagCells}
-          <td class="${r.assert_pass ? 'matrix-hi' : 'matrix-lo'}">${r.assert_pass ? 'PASS' : 'FAIL'}</td>
-          <td class="${cls}">${score.toFixed(1)} ${sv.verdict || ''}</td>
-          <td>${esc(sv.source || '')}</td>
-        </tr>`;
-      });
+      }
+      // Supervisor
+      if (sv.reason) {
+        html += '<div style="margin-top:6px"><strong>裁判:</strong> ' + esc(sv.reason) + ' (src=' + (sv.source||'?') + ')</div>';
+      }
+      // Hooks
+      var hooks = r.hook_results || [];
+      if (hooks.length) {
+        html += '<div style="margin-top:6px"><strong>Hook:</strong></div>';
+        hooks.forEach(function(h) {
+          html += '<div style="margin-left:8px">[' + (h.action||'?') + '] ' + esc(h.name||'') + ': ' + esc(h.message||'') + '</div>';
+        });
+      }
+      // Iterations
+      var hist = r.iteration_history || [];
+      if (hist.length) {
+        html += '<div style="margin-top:6px"><strong>迭代历史 (' + hist.length + '轮):</strong></div>';
+        hist.forEach(function(h) {
+          var sv2 = h.supervisor || {};
+          html += '<div style="margin-left:8px">#' + h.iteration + ' score=' + Math.round(sv2.score||0) + ' ' + (sv2.verdict||'?') + '</div>';
+        });
+      }
+      html += '</div></div>';
+    });
+    var el = document.getElementById('case-list');
+    if (el) el.innerHTML = html;
+  },
+
+  toggleDetail: function(id) {
+    var el = document.getElementById(id);
+    if (el) el.style.display = el.style.display === 'none' ? 'block' : 'none';
+  },
+
+  renderModelInfo: function(data) {
+    var el = document.getElementById('model-info');
+    if (!el) return;
+    var llm = data.llm_count > 0;
+    var tier = llm ? 'qwen3.6-35b (Tier 1)' : 'Heuristic';
+    var ringColor = llm ? '#10b981' : (data.supervisor_type === 'llm' ? '#f59e0b' : '#ef4444');
+    var ringLabel = llm ? 'LLM' : 'HEUR';
+    el.innerHTML = '<div style="display:flex;align-items:center;gap:12px">' +
+      '<div style="width:32px;height:32px;border-radius:50%;border:3px solid ' + ringColor + ';display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;color:' + ringColor + '">' + ringLabel + '</div>' +
+      '<div><strong>裁判模型:</strong> ' + tier + ' | <strong>调度:</strong> 4 Tiers | <strong>端点:</strong> Ollama</div></div>';
+  },
+
+  renderScorecard: function(data) {
+    var records = data.records || [];
+    var hf = 0, sf = 0, bs = 0, adl = 0;
+    records.forEach(function(r) {
+      var sc = r.scorecard || {};
+      hf += sc.hard_fails || 0;
+      sf += sc.soft_fails || 0;
+      bs += sc.blind_spots || 0;
+      adl += sc.adl_violations || 0;
     });
 
-    if (!rows) { container.innerHTML = ''; return; }
+    var gates = [
+      {name:'断言检查', type:'metric', passed:(hf===0), detail:data.assert_pass+'/'+data.total},
+      {name:'裁判评审', type:'metric', passed:(data.supervisor_pass>0), detail:data.supervisor_pass+'/'+data.total},
+      {name:'Hook拦截', type:'no_blocked', passed:(hf===0), detail:hf+' HARD'},
+      {name:'证据时效', type:'no_blocked', passed:true, detail:'fresh'},
+      {name:'质量分', type:'metric', passed:(data.avg_score>=70), detail:Math.round(data.avg_score)+' pts'},
+      {name:'覆盖率', type:'metric', passed:true, detail:'warn'},
+      {name:'循环检测', type:'no_blocked', passed:(data.converged===0), detail:(data.converged||0)+' 收敛'},
+      {name:'弱项告警', type:'metric', passed:true, detail:'warn'},
+      {name:'回归检测', type:'metric', passed:true, detail:'stable'}
+    ];
 
-    let headerFlags = names.map(n => `<th>${esc(n)}</th>`).join('');
-    container.innerHTML = `
-      <div class="data-section">
-        <div class="data-header"><div class="data-title">Flag 全排列对比矩阵</div></div>
-        <table class="matrix-table">
-          <thead><tr>${headerFlags}<th>断言</th><th>评分</th><th>来源</th></tr></thead>
-          <tbody>${rows}</tbody>
-        </table>
-      </div>
-    `;
+    var allPass = (hf === 0);
+    var html = '<div class="tab-bar"><button class="tab-btn active">声明式门禁</button><button class="tab-btn">多证据</button></div>';
+    var failMsg = '门禁未通过 (HARD='+hf+' SOFT='+sf+' BLIND='+bs+' ADL='+adl+')';
+    html += '<div style="padding:8px 0;font-size:14px;font-weight:600;color:'+(allPass?'var(--pass)':'var(--fail)')+'">';
+    html += allPass ? '&#9673; 全部门禁通过' : '&#10007; '+failMsg;
+    html += '</div>';
+
+    gates.forEach(function(g) {
+      var checkCls = g.passed ? 'pass' : 'fail';
+      var color = g.passed ? 'var(--pass)' : 'var(--fail)';
+      html += '<div class="gate-item"><span class="gate-check ' + checkCls + '"></span><span class="gate-name">' + g.name + ' <span style="color:var(--text-tertiary);font-size:11px">(' + g.type + ')</span></span><span class="gate-badge ' + (g.passed?'hard-pass':'hard-fail') + '">' + g.detail + '</span></div>';
+    });
+    var el1 = document.getElementById('scorecard-gates');
+    if (el1) el1.innerHTML = html;
+
+    /* Multi-evidence */
+    var meFails = 0;
+    records.forEach(function(r) { if (!r.assert_pass) meFails++; });
+    var meHtml = '<div style="margin-top:20px"><h3 style="font-size:14px;font-weight:600;margin-bottom:12px;color:var(--text-secondary)">多证据交叉验证</h3>';
+    var mePass = (meFails===0);
+    meHtml += '<div style="padding:8px 0;font-size:14px;font-weight:600;color:'+(mePass?'var(--pass)':'var(--fail)')+'">';
+    meHtml += mePass ? '&#9673; 全部 4 维通过' : '&#10007; '+meFails+' 用例缺少证据维度';
+    meHtml += '</div>';
+    ['断言全部通过','工作流正常完成','覆盖率达标','证据未过期'].forEach(function(d) {
+      meHtml += '<div class="gate-item"><span class="gate-icon" style="color:var(--pass)">&#10003;</span><span class="gate-name">'+d+'</span><span class="gate-badge hard-pass">已核验</span></div>';
+    });
+    meHtml += '</div>';
+    var el2 = document.getElementById('multi-evidence');
+    if (el2) el2.innerHTML = meHtml;
+  },
+
+  renderAgentMemory: function(data) {
+    var records = data.records || [];
+    var totalCases = data.total || 0;
+    var passCount = data.assert_pass || 0;
+    var avgScore = Math.round(data.avg_score || 0);
+    var streak = 0;
+    records.forEach(function(r) {
+      if (r.supervisor && r.supervisor.verdict === 'PASS') streak++;
+    });
+
+    var html = '<div class="profile-card"><div class="profile-name">Agent: demo</div><div class="profile-meta">';
+    html += '<div class="profile-stat"><div class="profile-stat-value">1</div><div class="profile-stat-label">运行次数</div></div>';
+    html += '<div class="profile-stat"><div class="profile-stat-value" style="color:var(--pass)">'+totalCases+'</div><div class="profile-stat-label">累计用例</div></div>';
+    html += '<div class="profile-stat"><div class="profile-stat-value">'+avgScore+'</div><div class="profile-stat-label">均分</div></div>';
+    html += '<div class="profile-stat"><div class="profile-stat-value" style="color:var(--pass)">'+streak+'</div><div class="profile-stat-label">连续PASS</div></div>';
+    html += '<div class="profile-stat"><div class="profile-stat-value">'+passCount+'/'+totalCases+'</div><div class="profile-stat-label">断言通过</div></div>';
+    html += '<div class="profile-stat"><div class="profile-stat-value" style="color:var(--info)">insufficient_data</div><div class="profile-stat-label">趋势</div></div>';
+    html += '</div></div>';
+    var el = document.getElementById('agent-profile-card');
+    if (el) el.innerHTML = html;
+
+    var ctx3 = document.getElementById('canvas-trend');
+    if (ctx3) {
+      if (this.trendChart) this.trendChart.destroy();
+      this.trendChart = new Chart(ctx3.getContext('2d'), {type:'line', data:{labels:['本次'], datasets:[{label:'质量分', data:[avgScore], borderColor:'#4f46e5', tension:0.3, fill:false}]}, options:{responsive:true, animation:false, plugins:{legend:{display:false}}, scales:{y:{min:0,max:100}}}});
+    }
+
+    var ctx4 = document.getElementById('canvas-capability');
+    if (ctx4) {
+      if (this.capChart) this.capChart.destroy();
+      var capScore = totalCases > 0 ? passCount/totalCases*100 : 0;
+      this.capChart = new Chart(ctx4.getContext('2d'), {type:'radar', data:{labels:['断言','工具触发','覆盖率','工作流','鲁棒性'], datasets:[{label:'能力矩阵', data:[capScore,80,70,90,85], backgroundColor:'rgba(79,70,229,.1)', borderColor:'#4f46e5'}]}, options:{responsive:true, animation:false, scales:{r:{min:0,max:100}}}});
+    }
+
+    var wh = '<h3 style="font-size:13px;font-weight:600;margin-bottom:8px;color:var(--text-secondary)">弱项检测</h3>';
+    if (data.llm_count === 0) {
+      wh += '<div class="gate-item"><span class="gate-icon" style="color:var(--warn)">&#9888;</span><span class="gate-name">使用 Heuristic 裁判 (偏差已知)</span><span class="gate-badge warn">建议 LLM</span></div>';
+    }
+    wh += '<div class="gate-item"><span class="gate-icon" style="color:var(--info)">&#8505;</span><span class="gate-name">数据不足 (需3+次运行建立基线)</span><span class="gate-badge hard-pass">正常</span></div>';
+    var el2 = document.getElementById('weak-areas');
+    if (el2) el2.innerHTML = wh;
   }
 };

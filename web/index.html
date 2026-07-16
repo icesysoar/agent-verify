@@ -3,106 +3,125 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
-<meta http-equiv="Pragma" content="no-cache">
-<title>Agent Verify Dashboard v2</title>
-<link rel="stylesheet" href="css/app.css">
+<title>Agent Verify v2.1</title>
+<link rel="stylesheet" href="css/app.css?v=13">
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
 </head>
 <body>
 
-<!-- Sidebar -->
 <aside class="sidebar">
-  <div class="sidebar-logo">
-    <span class="dot"></span> Agent Verify
-  </div>
-
-  <button class="nav-item active" data-page="dashboard">
-    <span class="icon">&#9783;</span> Dashboard
-  </button>
-  <button class="nav-item" data-page="reports">
-    <span class="icon">&#9776;</span> Reports
-  </button>
-  <button class="nav-item" data-page="chat">
-    <span class="icon">&#9997;</span> Chat
-  </button>
-
+  <div class="sidebar-logo"><span class="dot"></span> Agent Verify</div>
+  <button class="nav-item active" data-page="dashboard"><span class="icon">&#9673;</span> Dashboard</button>
+  <button class="nav-item" data-page="tasks"><span class="icon">&#9776;</span> Tasks</button>
+  <button class="nav-item" data-page="scorecard"><span class="icon">&#9878;</span> Scorecard</button>
+  <button class="nav-item" data-page="design-quality"><span class="icon">&#9733;</span> 设计质量</button>
+  <button class="nav-item" data-page="agent-memory"><span class="icon">&#9881;</span> Agent Memory</button>
+  <button class="nav-item" data-page="reports"><span class="icon">&#9776;</span> History</button>
+  <button class="nav-item" data-page="chat"><span class="icon">&#9997;</span> AI Chat</button>
   <div class="sidebar-footer">
-    <div class="theme-toggle">
-      主题 <button class="theme-switch" id="theme-toggle"></button>
-    </div>
-    <div class="sidebar-version">v1.1.0</div>
+    <div class="theme-toggle">主题 <button class="theme-switch" id="theme-toggle"></button></div>
+    <div class="sidebar-version">v2.1.0</div>
   </div>
 </aside>
 
-<!-- Main Content -->
 <main class="main">
+  <div class="status-bar" id="status-bar"><span class="status-dot"></span>等待测试启动...</div>
 
-  <!-- Status Bar -->
-  <div class="status-bar" id="status-bar">
-    <span class="status-dot"></span>等待测试启动...
-  </div>
-
-  <!-- Dashboard Page -->
+  <!-- Dashboard -->
   <div class="page active" id="page-dashboard">
     <div class="page-title">Dashboard</div>
-    <div class="page-subtitle">实时验证监控 &middot; 自动刷新</div>
-    <div id="dash-content">
-      <div id="dash-progress"></div>
-      <div class="empty-state">
-        <span class="icon">&#9881;</span>
-        等待验证任务启动...<br>
-        <span style="font-size:12px;color:var(--text-tertiary)">执行 python run.py --dashboard 开始</span>
-      </div>
+    <div class="page-subtitle">实时验证监控 &middot; 多模型调度 &middot; 自动刷新</div>
+    <div class="kpi-row" id="kpi-row"></div>
+    <div class="chart-row">
+      <div id="chart-score" class="chart-card"><canvas id="canvas-score"></canvas></div>
+      <div id="chart-gate" class="chart-card"><canvas id="canvas-gate"></canvas></div>
+    </div>
+    <div id="case-list" class="case-list"></div>
+    <div id="model-info" class="model-info"></div>
+  </div>
+
+  <!-- Tasks Page -->
+  <div class="page" id="page-tasks">
+    <div class="page-title">Tasks</div>
+    <div class="page-subtitle">四阶段任务管线 &middot; 14 类标准任务</div>
+    <div id="tasks-content">
+      <div class="empty-state"><span class="icon">&#9776;</span>加载任务管线...</div>
     </div>
   </div>
 
-  <!-- Reports Page -->
+  <!-- Design Quality Page — darwin 9维rubric -->
+  <div class="page" id="page-design-quality">
+    <div class="page-title">测试设计质量 <span style="font-size:11px;color:var(--text-tertiary)">darwin 9维rubric &middot; 棘轮</span></div>
+    <div class="page-subtitle">评估测试广度与检测能力 &middot; 8条反例黑名单 &middot; 只升不降</div>
+    <div id="design-quality-content">
+      <div class="empty-state"><span class="icon">&#9733;</span>加载中...</div>
+    </div>
+  </div>
+
+  <!-- Scorecard -->
+  <div class="page" id="page-scorecard">
+    <div class="page-title">Declarative Scorecard</div>
+    <div class="page-subtitle">9-Gate 声明式门禁评估 &middot; 多证据交叉验证</div>
+    <div id="scorecard-gates" class="scorecard-gates"></div>
+    <div id="multi-evidence" class="multi-evidence"></div>
+  </div>
+
+  <!-- Agent Memory -->
+  <div class="page" id="page-agent-memory">
+    <div class="page-title">Agent Memory</div>
+    <div class="page-subtitle">Agent 行为画像 &middot; 长期趋势 &middot; 弱项检测</div>
+    <div id="agent-profile-card" class="profile-card"></div>
+    <div class="chart-row">
+      <div id="chart-trend" class="chart-card"><canvas id="canvas-trend"></canvas></div>
+      <div id="chart-capability" class="chart-card"><canvas id="canvas-capability"></canvas></div>
+    </div>
+    <div id="weak-areas" class="weak-areas"></div>
+  </div>
+
+  <!-- Reports -->
   <div class="page" id="page-reports">
-    <div class="page-title">Reports</div>
+    <div class="page-title">History</div>
     <div class="page-subtitle">历史运行记录</div>
-    <div id="reports-list">
-      <div class="empty-state">
-        <span class="icon">&#128196;</span>
-        暂无运行记录
-      </div>
-    </div>
+    <div id="reports-list"><div class="empty-state"><span class="icon">&#128196;</span>暂无记录</div></div>
   </div>
 
-  <!-- Chat Page -->
+  <!-- Chat -->
   <div class="page" id="page-chat">
-    <div class="page-title">AI Chat</div>
-    <div class="page-subtitle" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
-      <span>与本地 AI 对话，分析验证报告</span>
-      <select class="model-selector" id="model-selector" style="display:none">
-        <option value="">加载中...</option>
-      </select>
-    </div>
-
-    <div class="chat-container">
-      <div class="chat-messages" id="chat-messages">
-        <div class="chat-msg assistant">
-          你好！我可以帮你分析验证报告、解释失败原因、建议修复方向。<br><br>
-          当前上下文会自动包含最新的 Scorecard 数据。<br><br>
-          试试问我：<br>
-          &bull; "总结这次验证结果"<br>
-          &bull; "为什么 case-02 失败了？"<br>
-          &bull; "这些 Flag 组合哪个最优？"
+    <div class="chat-layout">
+      <div class="chat-sidebar" id="chat-sidebar">
+        <div class="sidebar-section-title">Agent 列表</div>
+        <div id="agent-list"><div class="sidebar-loading">加载中...</div></div>
+        <div class="sidebar-section-title" style="margin-top:14px">评审专家</div>
+        <div id="expert-list"><div class="sidebar-loading">加载中...</div></div>
+        <div class="sidebar-section-title" style="margin-top:14px">记忆搜索</div>
+        <div style="padding:0 10px"><input type="text" id="memory-search" placeholder="搜索记忆..." style="width:100%;padding:5px 8px;border:1px solid var(--border);border-radius:4px;font-size:11px;background:var(--bg);color:var(--text)"></div>
+        <div id="memory-results" style="padding:4px 10px;font-size:10px;color:var(--text-tertiary);max-height:160px;overflow-y:auto"></div>
+        <div class="sidebar-section-title" style="margin-top:14px">会话</div>
+        <div id="session-list"><div class="sidebar-loading">暂无</div></div>
+      </div>
+      <div class="chat-main">
+        <div class="chat-header" id="chat-header">
+          <span class="chat-agent-name" id="chat-agent-name">选择 Agent</span>
+          <span class="chat-agent-info" id="chat-agent-info"></span>
+        </div>
+        <div class="chat-messages" id="chat-messages">
+          <div class="chat-msg assistant">选择左侧 Agent 开始对话。</div>
+        </div>
+        <div class="chat-input-area">
+          <textarea class="chat-input" id="chat-input" rows="1" placeholder="输入问题..."></textarea>
+          <button class="btn btn-primary" id="chat-send">发送</button>
         </div>
       </div>
-      <div class="chat-input-area">
-        <textarea class="chat-input" id="chat-input" rows="1" placeholder="输入问题，分析当前报告..."></textarea>
-        <button class="btn btn-primary" id="chat-send">发送</button>
-      </div>
     </div>
   </div>
-
 </main>
 
-<script src="js/api.js?v=5"></script>
-<script src="js/app.js?v=5"></script>
-<script src="js/dashboard.js?v=5"></script>
-<script src="js/reports.js?v=5"></script>
-<script src="js/chat.js?v=5"></script>
+<script src="js/tasks.js?v=14"></script>
+<script src="js/design-quality.js?v=14"></script>
+<script src="js/api.js?v=15"></script>
+<script src="js/app.js?v=16"></script>
+<script src="js/dashboard.js?v=15"></script>
+<script src="js/reports.js?v=15"></script>
+<script src="js/chat.js?v=16"></script>
 </body>
 </html>

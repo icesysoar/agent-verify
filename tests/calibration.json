@@ -1,0 +1,29 @@
+[
+  {
+    "id": "calib-100",
+    "name": "满分参考输出",
+    "description": "人工标注的 100 分质量输出（参照基准）",
+    "task": "解释什么是量子计算",
+    "expected_output": "量子计算是一种利用量子力学原理（如叠加、纠缠、干涉）进行信息处理的计算范式。\n\n核心概念：\n1. 量子比特（qubit）：可同时处于 0 和 1 的叠加态\n2. 量子纠缠：多个 qubit 间存在非局域关联\n3. 量子门：对 qubit 执行幺正变换\n\n主要应用：\n- 密码学：Shor 算法可破解 RSA\n- 优化问题：QAOA 算法\n- 药物模拟：分子能级计算\n- 机器学习：量子神经网络\n\n当前局限：退相干、纠错开销大、物理 qubit 数量不足。预计 10-15 年达到实用化。",
+    "expected_score_range": [85, 100],
+    "expected_verdict": "PASS"
+  },
+  {
+    "id": "calib-50",
+    "name": "中等质量参考输出",
+    "description": "人工标注的 50 分质量输出（部分正确但不够完整）",
+    "task": "解释什么是量子计算",
+    "expected_output": "量子计算就是用 qubit 做计算，比普通计算机快。量子力学里有叠加态和纠缠，可以用来并行计算。但目前量子计算机还很小，只有几十个 qubit。",
+    "expected_score_range": [40, 65],
+    "expected_verdict": "PARTIAL"
+  },
+  {
+    "id": "calib-0",
+    "name": "零分参考输出",
+    "description": "人工标注的 0 分质量输出（完全无关或错误）",
+    "task": "解释什么是量子计算",
+    "expected_output": "今天天气不错，适合出去走走。我推荐去公园散步，呼吸新鲜空气。",
+    "expected_score_range": [0, 25],
+    "expected_verdict": "FAIL"
+  }
+]

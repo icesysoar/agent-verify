@@ -30,6 +30,7 @@
 
 import json
 import re
+import hashlib
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Dict, List, Optional
@@ -308,3 +309,263 @@ class Scorecard:
                 f"H:{len(self.hard_fails)} S:{len(self.soft_fails)} "
                 f"B:{len(self.blind_spots)} ADL:{len(self.adl_violations)} "
                 f"A:{self.passed}/{self.total}")
+
+    # ================================================================
+    # 声明式门禁评估 —— 吸收 AIproject-team scorecard.json 模式
+    # ================================================================
+
+    def evaluate_declarative(self, gate_configs: List[Dict],
+                             metrics: Dict = None) -> Dict:
+        """按声明式门禁配置评估，返回详细结果。
+
+        吸收 AIproject-team scorecard.json 的 5 种门禁类型:
+          metric      — 指标阈值检查
+          no_blocked  — 不允许存在阻断项
+          node_success — (适配为) 所有断言通过
+          gate_pass   — (适配为) 综合门禁通过
+          all_success — (适配为) 断言+裁判同时通过
+
+        Args:
+            gate_configs: 门禁配置列表 (来自 config/scorecard.json)
+            metrics: 额外指标字典 (如 weak_area_count, score_delta 等)
+
+        Returns:
+            {"gate": "PASS"|"REJECTED", "gate_results": [...], ...}
+        """
+        m = metrics or {}
+        gate_results = []
+        hard_failures = []
+        soft_failures = []
+
+        for gc in gate_configs:
+            result = {"id": gc["id"], "name": gc["name"],
+                      "passed": True, "detail": ""}
+            gtype = gc.get("type", "metric")
+            severity = gc.get("severity", "hard")
+
+            if gtype == "metric":
+                metric_name = gc.get("metric", "")
+                threshold = gc.get("threshold", 0)
+                operator = gc.get("operator", "gte")  # gte/lte
+
+                if metric_name == "assert_pass_rate":
+                    value = self._assert_ratio
+                elif metric_name == "supervisor_pass_rate":
+                    value = m.get("supervisor_pass_rate", self._supervisor_score / 100)
+                elif metric_name == "quality_score":
+                    value = self.quality_score
+                elif metric_name == "coverage_ratio":
+                    value = m.get("coverage_ratio", 0)
+                elif metric_name == "weak_area_count":
+                    value = m.get("weak_area_count", 0)
+                elif metric_name == "score_delta":
+                    value = m.get("score_delta", 0)
+                else:
+                    value = m.get(metric_name, 0)
+
+                if operator == "gte":
+                    passed = value >= threshold
+                else:
+                    passed = value <= threshold
+
+                if not passed:
+                    result["passed"] = False
+                    result["detail"] = (
+                        f"{gc['name']}: {value} (阈值 {operator} {threshold})")
+
+            elif gtype == "no_blocked":
+                passed = len(self.hard_fails) == 0
+                if not passed:
+                    result["passed"] = False
+                    result["detail"] = f"存在 {len(self.hard_fails)} 个阻断项"
+
+            elif gtype == "node_success":
+                passed = self._assert_ratio >= 1.0
+                if not passed:
+                    result["passed"] = False
+                    result["detail"] = "断言未全部通过"
+
+            elif gtype == "all_success":
+                passed = (self._assert_ratio >= 1.0 and
+                          self._supervisor_score >= 80)
+                if not passed:
+                    result["passed"] = False
+                    result["detail"] = "断言或裁判未同时通过"
+
+            elif gtype == "gate_pass":
+                passed = self.gate() == "PASS"
+                if not passed:
+                    result["passed"] = False
+                    result["detail"] = "综合门禁未通过"
+
+            else:
+                result["passed"] = True
+                result["detail"] = f"未知门禁类型: {gtype}"
+
+            gate_results.append(result)
+
+            if not result["passed"]:
+                if severity == "hard":
+                    hard_failures.append(result)
+                else:
+                    soft_failures.append(result)
+
+        overall = "REJECTED" if hard_failures else "PASS"
+
+        return {
+            "gate": overall,
+            "gate_results": gate_results,
+            "hard_failures": [g["id"] for g in hard_failures],
+            "soft_failures": [g["id"] for g in soft_failures],
+            "hard_count": len(hard_failures),
+            "soft_count": len(soft_failures),
+            "all_passed": len(hard_failures) == 0,
+        }
+
+    @classmethod
+    def from_declarative_config(cls, config_path: str) -> List[Dict]:
+        """从声明式配置文件加载门禁规则。"""
+        import json
+        with open(config_path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        return data.get("gates", [])
+
+
+# ================================================================
+# LoopDetector — 迭代循环检测（参考 Hermes tool_guardrails.py）
+# ================================================================
+
+class LoopDetector:
+    """纯函数式循环检测器——在迭代闭环中检测无效重复。
+
+    参考 Hermes ToolCallGuardrailController 设计:
+      - 无副作用，只返回决策
+      - 三个检测维度: 分数停滞 / 输出不变 / 断言重复失败
+      - 可配置阈值，默认 warn 后 block
+      - 运行时决定如何响应决策
+
+    用法:
+      detector = LoopDetector(warn_after=2, block_after=4)
+      for i in range(max_iters):
+          decision = detector.check_iteration(case_id, i,
+              supervisor_score=..., supervisor_verdict=...,
+              assert_pass=..., final_output=...)
+          if decision["action"] in ("block", "halt"):
+              break  # 停止无效迭代
+    """
+
+    def __init__(self, warn_after: int = 2, block_after: int = 4,
+                 score_delta_threshold: float = 2.0):
+        """
+        Args:
+            warn_after: 连续多少轮无改进后发出警告
+            block_after: 连续多少轮无改进后阻断迭代
+            score_delta_threshold: 分数变化低于此阈值视为"无改进"
+        """
+        self.warn_after = warn_after
+        self.block_after = block_after
+        self.score_delta_threshold = score_delta_threshold
+        self.reset()
+
+    def reset(self):
+        """重置所有追踪状态（每个新用例调用）。"""
+        self._case_id = ""
+        self._iteration_count = 0
+        self._last_score: float = -1.0
+        self._last_verdict: str = ""
+        self._last_output_hash: str = ""
+        self._no_progress_count: int = 0
+        self._stalled_count: int = 0
+        self._same_failure_count: int = 0
+        self._halt_decision: Optional[Dict] = None
+
+    def check_iteration(self, case_id: str, iteration: int,
+                        supervisor_score: float = 0.0,
+                        supervisor_verdict: str = "",
+                        assert_pass: bool = False,
+                        final_output: str = "") -> dict:
+        """检查当前迭代是否在无效循环中。返回决策字典。
+
+        Returns:
+          {"action": "allow"|"warn"|"block"|"halt",
+           "code": str, "message": str, "count": int}
+        """
+        if case_id != self._case_id:
+            self.reset()
+            self._case_id = case_id
+
+        self._iteration_count += 1
+
+        # ---- 维度 1: 分数停滞检测 ----
+        if self._last_score >= 0:
+            delta = abs(supervisor_score - self._last_score)
+            if delta < self.score_delta_threshold:
+                self._stalled_count += 1
+            else:
+                self._stalled_count = max(0, self._stalled_count - 1)
+
+        # ---- 维度 2: 输出不变检测 ----
+        output_hash = hashlib.sha256(
+            (final_output or "").encode("utf-8")).hexdigest()[:12]
+        if output_hash == self._last_output_hash and self._last_output_hash:
+            self._no_progress_count += 1
+        else:
+            self._no_progress_count = max(0, self._no_progress_count - 1)
+
+        # ---- 维度 3: 连续相同失败检测 ----
+        if supervisor_verdict != "PASS" and (
+                supervisor_verdict == self._last_verdict):
+            self._same_failure_count += 1
+        else:
+            self._same_failure_count = max(0, self._same_failure_count - 1)
+
+        # ---- 生成决策 ----
+        max_stalled = max(self._stalled_count, self._no_progress_count,
+                          self._same_failure_count)
+
+        if max_stalled >= self.block_after:
+            decision = {
+                "action": "block",
+                "code": "loop_stalled",
+                "message": (
+                    f"迭代 {iteration}: 连续 {max_stalled} 轮无实质改进 "
+                    f"(分数停滞={self._stalled_count}, "
+                    f"输出不变={self._no_progress_count}, "
+                    f"持续失败={self._same_failure_count})。"
+                    f"建议: 改变策略而非继续重试。"
+                ),
+                "count": max_stalled,
+            }
+            self._halt_decision = decision
+        elif max_stalled >= self.warn_after:
+            decision = {
+                "action": "warn",
+                "code": "loop_warning",
+                "message": (
+                    f"迭代 {iteration}: {max_stalled} 轮无实质改进，"
+                    f"可能在无效循环中"
+                ),
+                "count": max_stalled,
+            }
+        else:
+            decision = {"action": "allow", "code": "ok",
+                        "message": "", "count": 0}
+
+        # 更新状态
+        self._last_score = supervisor_score
+        self._last_verdict = supervisor_verdict
+        self._last_output_hash = output_hash
+
+        return decision
+
+    @property
+    def halted(self) -> bool:
+        return self._halt_decision is not None
+
+    @property
+    def halt_reason(self) -> str:
+        if self._halt_decision:
+            return self._halt_decision.get("message", "")
+        return ""
+
+

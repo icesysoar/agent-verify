@@ -126,6 +126,16 @@ Step 6: save_flow_template → 将整个测试流程固化为模板（后续 Age
 你写完一段代码 → 调 `verify_agent`（默认 `{"agent":"demo"}`），展示门禁。
 跳过此步骤 = 违反 TDD 原则。
 
+## CHECKPOINT — 裁判校准（v2.1 新增）
+
+**每次修改 agent_verify/ 核心代码后**，必须跑校准测试验证裁判系统未退化：
+```bash
+python tests/run_calibration.py
+```
+预期: calib-100 score≥80, calib-50 score [40,65], calib-0 score≤25
+失败 → 🛑 不提交代码，先排查裁判系统是否被意外破坏。
+ADL 协议: 稳定性 > 一切。校准退化 = 阻断。
+
 ## 自动触发条件
 
 | 场景 | 调用 | 参数 |
@@ -200,6 +210,7 @@ Step 6: save_flow_template → 将整个测试流程固化为模板（后续 Age
 6. 不手动编造分数——必须从 MCP 工具取得
 7. 不以任何理由对 agent_verify/ config/ tests/ 目录执行写操作
 8. **不在注册能力前跑 verify_agent**——必须先 agent_probe 注册
+9. **不跳过裁判校准测试**——校准退化 = 阻断提交（v2.1 Skillo 门禁）
 
 ## 实测
 

@@ -12,14 +12,18 @@ from .assertion import evaluate
 from .supervisor import HeuristicSupervisor, LLMSupervisor, Verdict
 from .report import write_html, write_json
 from .dashboard import DashboardServer, update_status
-from .hooks import HookManager, HookAction, default_hooks, Scorecard
+from .hooks import HookManager, HookAction, default_hooks, Scorecard, LoopDetector
 from .evidence import EvidenceLedger
 from .history import save_run, set_history_dir
 from .agent_adapter import create_agent
+from .agent_memory import AgentMemory
 from .pipeline import load_pipeline
 from .verify_core import verify_case
 from .knowledge import KnowledgeRepo
-from .pattern_library import PatternLibrary
+from .pattern_library import PatternLibrary, PatternCurator
+from .sub_verifier import VerificationContext
+from .multi_evidence import MultiEvidenceGate
+from .difficulty_tracker import DifficultyTracker
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -207,8 +211,6 @@ def main():
             print(f"[agent-verify] 预热{'成功' if ok else '失败'}")
 
     # 启动仪表盘
-    dash = None
-    if args.dashboard:
     dash = None
     if args.dashboard and not args.bare:
         dash = DashboardServer(args.dashboard_port)
@@ -435,15 +437,15 @@ def main():
     if not args.bare:
         wiki_dir = os.path.join(ROOT, ".autocode", "wiki")
         knowledge = KnowledgeRepo(wiki_dir)
-    knowledge.save_run_history(args.agent, records,
-        {"gate": global_gate, "quality_score": round(avg_q),
-         "hard_fails": hard, "soft_fails": soft,
-         "blind_spots": blind, "adl_violations":
-         sum(1 for r in records if r.get('scorecard',{}).get('adl_violations',0))})
-    patterns = PatternLibrary(os.path.join(ROOT, "tests"), wiki_dir)
-    knowledge.update_index(patterns.all_cases())
-    if not args.ci:
-        print(f"[knowledge] Wiki: {wiki_dir} | 模式库: {patterns.summary()['total_patterns']} 模式")
+        knowledge.save_run_history(args.agent, records,
+            {"gate": global_gate, "quality_score": round(avg_q),
+             "hard_fails": hard, "soft_fails": soft,
+             "blind_spots": blind, "adl_violations":
+             sum(1 for r in records if r.get('scorecard',{}).get('adl_violations',0))})
+        patterns = PatternLibrary(os.path.join(ROOT, "tests"), wiki_dir)
+        knowledge.update_index(patterns.all_cases())
+        if not args.ci:
+            print(f"[knowledge] Wiki: {wiki_dir} | 模式库: {patterns.summary()['total_patterns']} 模式")
 
     # ---- Schedule 循环 ----
     if args.schedule:

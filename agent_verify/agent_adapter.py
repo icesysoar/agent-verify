@@ -34,6 +34,47 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
+from .error_classifier import classify_agent_error, ClassifiedAgentError
+
+# ================================================================
+# MCP 工具效果分类 —— 参考 Hermes tool_result_classification.py
+# ================================================================
+
+# 无副作用工具（只读操作）
+_NO_EFFECT_TOOL_NAMES = frozenset({
+    "get_aci_spec", "agent_probe", "agent_info", "validate_aci_result",
+    "verify_agent", "verify_pipeline", "get_scorecard",
+    "pattern_library", "match_flow_template",
+    "expert_panel", "expert_consensus",
+    "task_list", "list_test_cases",
+    "flow_status", "self_test",
+    "verify_from_db", "verify_browser_action", "classify_bug",
+    "design_and_verify",
+})
+
+# 有副作用工具（写操作）
+_MUTATING_TOOL_NAMES = frozenset({
+    "save_flow_template", "task_create_pipeline",
+    "task_claim", "task_complete", "task_judge",
+    "task_cancel", "task_recover_orphans",
+})
+
+# 未知工具 → 默认安全：假定有副作用（白名单模式）
+_TOOL_MAY_HAVE_SIDE_EFFECT_DEFAULT = True
+
+
+def tool_has_side_effect(tool_name: str) -> bool:
+    """判断 MCP 工具是否有副作用。
+
+    参考 Hermes tool_may_have_side_effect() 的白名单+默认安全模式。
+    未知工具默认假定有副作用。
+    """
+    if tool_name in _NO_EFFECT_TOOL_NAMES:
+        return False
+    if tool_name in _MUTATING_TOOL_NAMES:
+        return True
+    return _TOOL_MAY_HAVE_SIDE_EFFECT_DEFAULT  # 未知 → 安全默认
+
 
 # ================================================================
 # ACI AgentResult 标准契约
@@ -149,7 +190,9 @@ class HttpAgent(BaseAgent):
                 data = json.loads(r.read().decode("utf-8"))
             return ACIResult.from_dict(data)
         except Exception as e:
-            return self._error_result(task, flags, f"HTTP调用失败: {e}")
+            classified = classify_agent_error(e, self.base_url)
+            return self._error_result(task, flags,
+                f"[{classified.reason.value}] {classified.message}")
 
     def refine(self, task, flags, feedback, iteration):
         # 尝试 /refine 端点，失败则复用 /run
@@ -205,14 +248,14 @@ class CLIAgent(BaseAgent):
                 text=True, timeout=self.timeout, shell=True)
             if proc.returncode != 0:
                 return self._error_result(task, flags,
-                    f"CLI退出码 {proc.returncode}: {proc.stderr[:200]}")
+                    f"[non_zero_exit] CLI退出码 {proc.returncode}: {proc.stderr[:200]}")
             data = json.loads(proc.stdout)
             return ACIResult.from_dict(data)
         except subprocess.TimeoutExpired:
-            return self._error_result(task, flags, "CLI超时")
+            return self._error_result(task, flags, "[timeout] CLI超时")
         except json.JSONDecodeError as e:
             return self._error_result(task, flags,
-                f"CLI输出非JSON: {e}\nstdout:{proc.stdout[:200] if 'proc' in dir() else ''}")
+                f"[invalid_json] CLI输出非JSON: {e}\nstdout:{proc.stdout[:200] if 'proc' in dir() else ''}")
 
     def refine(self, task, flags, feedback, iteration):
         inp = json.dumps({

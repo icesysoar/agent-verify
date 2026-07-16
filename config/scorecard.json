@@ -1,0 +1,84 @@
+{
+  "name": "agent-verify-scorecard",
+  "description": "声明式门禁策略 —— 吸收 AIproject-team scorecard.json 9门禁模式。5种门禁类型：node_success/gate_pass/all_success/metric/no_blocked。hard/warn 分级。",
+  "version": "2.0",
+  "gates": [
+    {
+      "id": "assertions",
+      "name": "断言检查",
+      "type": "metric",
+      "metric": "assert_pass_rate",
+      "threshold": 1.0,
+      "severity": "hard",
+      "note": "所有确定性断言必须全部通过。任一 FAIL → REJECTED。"
+    },
+    {
+      "id": "supervisor",
+      "name": "裁判评审",
+      "type": "metric",
+      "metric": "supervisor_pass_rate",
+      "threshold": 0.8,
+      "severity": "hard",
+      "note": "80% 以上用例的裁判必须给出 PASS 判定。"
+    },
+    {
+      "id": "hooks",
+      "name": "Hook 实时拦截",
+      "type": "no_blocked",
+      "severity": "hard",
+      "note": "不允许存在 HARD_FAIL 的 Hook 拦截。任一 HARD_FAIL → REJECTED。"
+    },
+    {
+      "id": "evidence_stale",
+      "name": "证据时效性",
+      "type": "no_blocked",
+      "severity": "hard",
+      "note": "不允许存在 stale 证据。任一用例证据过期 → REJECTED。必须重新验证。"
+    },
+    {
+      "id": "quality_score",
+      "name": "质量分门禁",
+      "type": "metric",
+      "metric": "quality_score",
+      "threshold": 70,
+      "severity": "hard",
+      "note": "综合质量分必须 ≥70。低于 70 → REJECTED。"
+    },
+    {
+      "id": "coverage",
+      "name": "覆盖率检查",
+      "type": "metric",
+      "metric": "coverage_ratio",
+      "threshold": 0.5,
+      "severity": "warn",
+      "note": "覆盖率低于 50% 时告警但不阻断。建议增加测试场景覆盖。"
+    },
+    {
+      "id": "loop_detection",
+      "name": "循环检测",
+      "type": "no_blocked",
+      "severity": "warn",
+      "note": "存在被 LoopDetector 阻断的迭代时告警。建议检查 Agent 是否有顽固问题。"
+    },
+    {
+      "id": "weak_areas",
+      "name": "弱项告警",
+      "type": "metric",
+      "metric": "weak_area_count",
+      "threshold": 0,
+      "severity": "warn",
+      "operator": "lte",
+      "note": "Agent Memory 检测到弱项时告警。"
+    },
+    {
+      "id": "regression",
+      "name": "回归检测",
+      "type": "metric",
+      "metric": "score_delta",
+      "threshold": -10,
+      "severity": "hard",
+      "operator": "gte",
+      "note": "质量分下降超过 10 分时阻断。防止质量回归。"
+    }
+  ]
+}

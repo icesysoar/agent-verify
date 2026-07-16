@@ -1,95 +1,113 @@
-/* ===== App Core: Router, State, Theme ===== */
-
-const App = {
+/* App Core v2.1 — Router, State, Theme, Polling */
+var App = {
   currentPage: 'dashboard',
-  state: {
-    status: null,
-    history: [],
-  },
+  state: { status: null, history: [] },
+  lastDataHash: '',
 
-  init() {
+  init: function() {
     this.bindNavigation();
     this.bindTheme();
     this.navigate('dashboard');
     this.startStatusPoll();
   },
 
-  /* ---- Navigation ---- */
-  bindNavigation() {
-    document.querySelectorAll('.nav-item').forEach(el => {
-      el.addEventListener('click', () => {
-        const page = el.dataset.page;
-        if (page) this.navigate(page);
+  bindNavigation: function() {
+    var self = this;
+    document.querySelectorAll('.nav-item').forEach(function(el) {
+      el.addEventListener('click', function() {
+        var page = el.dataset.page;
+        if (page) self.navigate(page);
       });
     });
   },
 
-  navigate(page) {
+  navigate: function(page) {
     this.currentPage = page;
-    document.querySelectorAll('.nav-item').forEach(el => {
+    document.querySelectorAll('.nav-item').forEach(function(el) {
       el.classList.toggle('active', el.dataset.page === page);
     });
-    document.querySelectorAll('.page').forEach(el => {
+    document.querySelectorAll('.page').forEach(function(el) {
       el.classList.toggle('active', el.id === 'page-' + page);
     });
-    if (page === 'dashboard') Dashboard.render(this.state.status);
+    if (this.state.status && this.state.status.total) {
+      if (['dashboard','scorecard','agent-memory'].indexOf(page) >= 0) {
+        Dashboard.render(this.state.status);
+      }
+    }
+    if (page === 'tasks') Tasks.fetch();
+    if (page === 'design-quality') DesignQuality.render();
     if (page === 'reports') Reports.render();
-    if (page === 'chat') Chat.focus();
+    if (page === 'chat') {
+      if (!this._chatInitialized) { Chat.init(); this._chatInitialized = true; }
+      Chat.focus();
+    }
   },
 
-  /* ---- Theme ---- */
-  bindTheme() {
-    const toggle = document.getElementById('theme-toggle');
-    const saved = localStorage.getItem('agent-verify-theme') || 'light';
+  bindTheme: function() {
+    var toggle = document.getElementById('theme-toggle');
+    var saved = localStorage.getItem('agent-verify-theme') || 'light';
     document.documentElement.setAttribute('data-theme', saved);
-    toggle.addEventListener('click', () => {
-      const current = document.documentElement.getAttribute('data-theme');
-      const next = current === 'dark' ? 'light' : 'dark';
+    toggle.addEventListener('click', function() {
+      var cur = document.documentElement.getAttribute('data-theme');
+      var next = cur === 'dark' ? 'light' : 'dark';
       document.documentElement.setAttribute('data-theme', next);
       localStorage.setItem('agent-verify-theme', next);
     });
-    // Keyboard shortcut: Ctrl+Shift+T
-    document.addEventListener('keydown', e => {
-      if (e.ctrlKey && e.shiftKey && e.key === 'T') {
-        toggle.click();
-      }
-    });
   },
 
-  /* ---- Status Polling ---- */
-  startStatusPoll() {
-    const poll = async () => {
-      const data = await API.pollStatus();
-      if (data && data.total) {
-        const changed = JSON.stringify(data) !== JSON.stringify(this.state.status);
-        this.state.status = data;
-        if (changed && this.currentPage === 'dashboard') {
-          Dashboard.render(data);
+  startStatusPoll: function() {
+    var self = this;
+    var poll = function() {
+      API.pollStatus().then(function(data) {
+        if (data && data.total) {
+          var hash = JSON.stringify(data.assert_pass) + ':' + JSON.stringify(data.avg_score);
+          var changed = (hash !== self.lastDataHash);
+          self.state.status = data;
+          if (changed && ['dashboard','scorecard','agent-memory'].indexOf(self.currentPage) >= 0) {
+            Dashboard.render(data);
+            if (!data.running && self.lastDataHash) {
+              self.showToast('验证完成: ' + (data.assert_pass||0) + '/' + (data.total||0) + ' 通过');
+            }
+          }
+          self.lastDataHash = hash;
+          self.updateStatusBar(data);
         }
-        // Update status bar
-        this.updateStatusBar(data);
-      }
-      setTimeout(poll, 1500);
+      }).catch(function(){});
+      setTimeout(poll, 3000);
     };
     poll();
   },
 
-  updateStatusBar(data) {
-    const bar = document.getElementById('status-bar');
+  showToast: function(msg) {
+    var t = document.getElementById('app-toast');
+    if (!t) { t = document.createElement('div'); t.id = 'app-toast'; t.className = 'toast'; document.body.appendChild(t); }
+    t.textContent = msg; t.className = 'toast show';
+    setTimeout(function() { t.className = 'toast'; }, 3000);
+  },
+
+  updateStatusBar: function(data) {
+    var bar = document.getElementById('status-bar');
     if (!data || !data.total) {
-      bar.innerHTML = '<span class="status-dot"></span>等待测试启动...';
+      bar.innerHTML = '<span class="status-dot"></span>等待测试启动... <span style="font-size:11px;color:var(--text-tertiary);margin-left:8px">python run.py --dashboard 启动</span>';
+      bar.className = 'status-bar';
       return;
     }
-    const running = data.running;
-    const dotCls = running ? 'running' : '';
-    const text = running ? '执行中' : '测试完成';
-    bar.innerHTML = `<span class="status-dot ${dotCls}"></span>${text} &middot; 裁判: ${esc(data.supervisor_type || '')} &middot; 用例: ${data.progress}/${data.total}`;
-  },
+    var running = data.running;
+    var cls = running ? 'running' : 'complete';
+    var text = running ? '执行中...' : '验证完成';
+    var gate = '?';
+    if (data.records) {
+      var allP = data.records.every(function(r) { return r.scorecard && r.scorecard.gate === 'PASS'; });
+      gate = allP ? 'PASS' : 'REJECTED';
+    }
+    var gateColor = gate === 'PASS' ? 'var(--pass)' : 'var(--fail)';
+    bar.className = 'status-bar ' + cls;
+    bar.innerHTML = '<span class="status-dot"></span>' + text + ' &middot; <span style="color:' + gateColor + ';font-weight:600">' + gate + '</span> &middot; ' + esc(data.supervisor_type||'heuristic') + ' &middot; ' + (data.assert_pass||0) + '/' + (data.total||0) + ' 通过';
+  }
 };
 
-// Global escape helper
 function esc(s) {
   return (s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
-document.addEventListener('DOMContentLoaded', () => App.init());
+document.addEventListener('DOMContentLoaded', function() { App.init(); });

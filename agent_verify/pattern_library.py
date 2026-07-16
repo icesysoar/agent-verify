@@ -492,3 +492,246 @@ def _infer_scenario(case: Dict) -> str:
     if any(k in t for k in ["仪表", "dashboard", "看板"]):
         return "dashboard"
     return "general"
+
+
+# ================================================================
+# Pattern Curator — 模式生命周期管理（参考 Hermes curator.py）
+# ================================================================
+
+_CURATOR_STATE_FILE = "output/.curator_state"
+_STALE_AFTER_DAYS = 30
+_ARCHIVE_AFTER_DAYS = 90
+
+
+class PatternCurator:
+    """模式生命周期管理器。
+
+    设计原则（来自 Hermes curator）:
+      - 只归档，从不删除
+      - 仅处理框架自动生成的模式（agent_created 标记）
+      - 内置模板（BUILTIN_TEMPLATES）永不过期
+      - 跟踪使用频率，活跃模式优先推荐
+
+    生命周期:
+      active → stale (30d 未使用) → archived (90d 未使用)
+    """
+
+    def __init__(self, pattern_library: PatternLibrary):
+        self.library = pattern_library
+        self.state = self._load_state()
+
+    def _state_path(self) -> str:
+        base = os.path.dirname(self.library.test_dir)
+        return os.path.join(base, _CURATOR_STATE_FILE)
+
+    def _load_state(self) -> Dict:
+        path = self._state_path()
+        default = {
+            "last_run_at": None,
+            "usage": {},         # pattern_key → {"matched_count": N, "last_matched_at": "...", "last_used_at": "..."}
+            "archived": [],      # 归档的模式 key 列表
+            "run_count": 0,
+        }
+        if os.path.isfile(path):
+            try:
+                with open(path, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                default.update({k: v for k, v in data.items()
+                               if k in default or k.startswith("_")})
+            except (json.JSONDecodeError, IOError):
+                pass
+        return default
+
+    def _save_state(self):
+        path = self._state_path()
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        self.state["last_run_at"] = _now()
+        self.state["run_count"] = self.state.get("run_count", 0) + 1
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(self.state, f, ensure_ascii=False, indent=2)
+
+    def record_match(self, pattern_key: str, source: str = "find_similar"):
+        """记录一次模式被匹配到（用于推荐）。"""
+        usage = self.state.setdefault("usage", {})
+        entry = usage.setdefault(pattern_key, {
+            "created_at": _now(),
+            "matched_count": 0,
+            "used_count": 0,
+            "last_matched_at": None,
+            "last_used_at": None,
+            "source": source,
+        })
+        entry["matched_count"] += 1
+        entry["last_matched_at"] = _now()
+
+    def record_use(self, pattern_key: str):
+        """记录一次模式被实际用于生成测试。"""
+        usage = self.state.setdefault("usage", {})
+        entry = usage.get(pattern_key)
+        if entry:
+            entry["used_count"] += 1
+            entry["last_used_at"] = _now()
+
+    def get_active_patterns(self, scenario: str = None, limit: int = 10) -> List[Dict]:
+        """获取活跃（非 archived）的模式列表，按使用频率排序。
+
+        当 design_and_verify 设计新测试时，优先推荐活跃模式。
+        """
+        usage = self.state.get("usage", {})
+        archived = set(self.state.get("archived", []))
+
+        active = []
+        for key, entry in usage.items():
+            if key in archived:
+                continue
+            if scenario and not key.startswith(scenario):
+                continue
+            # 检查是否超过 stale 阈值
+            last_used = entry.get("last_used_at") or entry.get("last_matched_at")
+            if last_used:
+                try:
+                    last_dt = datetime.fromisoformat(last_used)
+                    days_since = (datetime.now() - last_dt).days
+                except (ValueError, TypeError):
+                    days_since = 0
+            else:
+                days_since = 0
+
+            active.append({
+                "key": key,
+                "matched_count": entry.get("matched_count", 0),
+                "used_count": entry.get("used_count", 0),
+                "last_used_at": entry.get("last_used_at"),
+                "days_since_last_use": days_since,
+                "status": "stale" if days_since >= _STALE_AFTER_DAYS else "active",
+                "source": entry.get("source", "unknown"),
+            })
+
+        # 按使用频率 + 最近使用时间排序
+        active.sort(key=lambda x: (
+            -x["used_count"],
+            -x["matched_count"],
+            -(x.get("days_since_last_use", 999)),
+        ))
+        return active[:limit]
+
+    def auto_archive(self, dry_run: bool = False) -> Dict:
+        """自动归档过期模式。
+
+        规则:
+          1. 仅处理 usage 中的 pattern_key（不碰 BUILTIN_TEMPLATES）
+          2. 30d 未使用 → stale（标记但不归档）
+          3. 90d 未使用 → archived（移到归档列表，保留可恢复）
+          4. 只归档，从不删除
+        """
+        usage = self.state.get("usage", {})
+        archived = set(self.state.get("archived", []))
+        now = datetime.now()
+
+        stale = []
+        to_archive = []
+
+        for key, entry in usage.items():
+            if key in archived:
+                continue
+            last_used = entry.get("last_used_at") or entry.get("last_matched_at")
+            if not last_used:
+                last_used = entry.get("created_at", "")
+            if not last_used:
+                continue
+
+            try:
+                last_dt = datetime.fromisoformat(last_used)
+                days_since = (now - last_dt).days
+            except (ValueError, TypeError):
+                continue
+
+            if days_since >= _ARCHIVE_AFTER_DAYS:
+                to_archive.append(key)
+            elif days_since >= _STALE_AFTER_DAYS:
+                stale.append(key)
+
+        if not dry_run and to_archive:
+            self.state.setdefault("archived", [])
+            for key in to_archive:
+                if key not in self.state["archived"]:
+                    self.state["archived"].append(key)
+            self._save_state()
+
+        return {
+            "stale_count": len(stale),
+            "archived_count": len(to_archive),
+            "stale_keys": stale,
+            "archived_keys": to_archive,
+            "dry_run": dry_run,
+        }
+
+    def get_stale_patterns(self) -> List[str]:
+        """获取 stale 但未归档的模式列表。"""
+        usage = self.state.get("usage", {})
+        archived = set(self.state.get("archived", []))
+        now = datetime.now()
+        stale = []
+        for key, entry in usage.items():
+            if key in archived:
+                continue
+            last_used = entry.get("last_used_at") or entry.get("last_matched_at")
+            if not last_used:
+                continue
+            try:
+                days_since = (now - datetime.fromisoformat(last_used)).days
+            except (ValueError, TypeError):
+                continue
+            if days_since >= _STALE_AFTER_DAYS:
+                stale.append(key)
+        return stale
+
+    def is_archived(self, pattern_key: str) -> bool:
+        return pattern_key in set(self.state.get("archived", []))
+
+    def unarchive(self, pattern_key: str) -> bool:
+        """从归档中恢复一个模式。"""
+        archived = self.state.get("archived", [])
+        if pattern_key in archived:
+            archived.remove(pattern_key)
+            self.state["archived"] = archived
+            self._save_state()
+            return True
+        return False
+
+    def summary(self) -> Dict:
+        """Curator 运行摘要。"""
+        usage = self.state.get("usage", {})
+        archived = self.state.get("archived", [])
+        active_count = sum(1 for k in usage if k not in archived)
+        stale = self.get_stale_patterns()
+        return {
+            "total_tracked": len(usage),
+            "active": active_count,
+            "archived": len(archived),
+            "stale": len(stale),
+            "last_run_at": self.state.get("last_run_at"),
+            "run_count": self.state.get("run_count", 0),
+            "top_used": sorted(
+                [(k, v.get("used_count", 0)) for k, v in usage.items()
+                 if k not in archived],
+                key=lambda x: -x[1],
+            )[:5],
+        }
+
+    def run_maintenance(self) -> Dict:
+        """执行完整的模式维护周期。在 runner.py 每次运行结束时调用。"""
+        # Step 1: 自动归档过期模式
+        archive_result = self.auto_archive(dry_run=False)
+
+        # Step 2: 更新活跃模式列表
+        active = self.get_active_patterns(limit=20)
+
+        # Step 3: 保存状态
+        self._save_state()
+
+        return {
+            "archive": archive_result,
+            "active_count": len(active),
+            "curator": self.summary(),
+        }

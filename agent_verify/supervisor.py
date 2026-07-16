@@ -83,16 +83,22 @@ class LLMSupervisor(Supervisor):
 
     支持 OpenAI、Ollama 等兼容端。环境变量：
       AV_LLM_URL — 必填，如 https://api.openai.com/v1/chat/completions
-      AV_LLM_KEY — 可选，不填则不发送 Auth（Ollama 等本地模型无需 Key）
-      AV_LLM_MODEL — 模型名，默认 gpt-4o-mini
-      AV_LLM_USE_JSON_FORMAT=0 — 禁用 response_format json_object（部分 Ollama 模型不支持）
+                    Ollama: http://127.0.0.1:11434/v1/chat/completions
+      AV_LLM_KEY — 可选，不填则不发送 Auth
+      AV_LLM_MODEL — 模型名，默认 qwen2.5:7b
+      AV_LLM_USE_JSON_FORMAT=0 — 禁用 response_format（Ollama 需设为 0）
+      AV_LLM_TIMEOUT — 超时秒数，默认 120
     未配 URL 或全部异常时回退到 HeuristicSupervisor。
+
+    已知限制：
+      - Ollama 需用 127.0.0.1 而非 localhost（Windows Git Bash 解析问题）
+      - qwen2.5:7b 速度较快，校准精度足够；qwen3.5:9b 精度更高但加载慢
     """
 
     def __init__(self):
         self.url = os.environ.get("AV_LLM_URL")
         self.key = os.environ.get("AV_LLM_KEY", "")
-        self.model = os.environ.get("AV_LLM_MODEL", "gpt-4o-mini")
+        self.model = os.environ.get("AV_LLM_MODEL", "qwen3.6-35b-uncensored:IQ2_M")
         self.use_json_format = os.environ.get("AV_LLM_USE_JSON_FORMAT", "1") != "0"
         self.timeout = int(os.environ.get("AV_LLM_TIMEOUT", "120"))
         self.fallback = HeuristicSupervisor()
@@ -132,6 +138,7 @@ class LLMSupervisor(Supervisor):
         return self.fallback.judge(task, output, criteria, context)
 
     def _try_call(self, prompt: str, use_json_format: bool) -> Optional[Verdict]:
+        import re
         body_dict: Dict[str, Any] = {
             "model": self.model,
             "messages": [{"role": "user", "content": prompt}],
@@ -148,10 +155,40 @@ class LLMSupervisor(Supervisor):
             with urllib.request.urlopen(req, timeout=self.timeout) as r:
                 data = json.loads(r.read().decode("utf-8"))
             content = data["choices"][0]["message"]["content"]
-            obj = json.loads(content)
+            # 尝试多种 JSON 解析方式（qwen2.5 可能输出 markdown 包裹的 JSON）
+            obj = self._parse_llm_json(content)
+            if obj is None:
+                return None
             return Verdict(float(obj.get("score", 0)),
                            obj.get("verdict", "FAIL"),
                            obj.get("reason", ""),
                            source="llm")
-        except Exception:
+        except Exception as e:
+            import sys as _sys
+            print(f"  [llm] {type(e).__name__}: {e}", file=_sys.stderr)
             return None
+
+    @staticmethod
+    def _parse_llm_json(content: str) -> Optional[dict]:
+        """稳健的 LLM JSON 解析——处理 markdown 代码块包裹等情况。"""
+        import re
+        # 策略 1: 直接解析
+        try:
+            return json.loads(content)
+        except json.JSONDecodeError:
+            pass
+        # 策略 2: 从 ```json ... ``` 中提取
+        m = re.search(r'```(?:json)?\s*([\s\S]*?)\s*```', content)
+        if m:
+            try:
+                return json.loads(m.group(1))
+            except json.JSONDecodeError:
+                pass
+        # 策略 3: 从 { ... } 中提取第一个 JSON 对象
+        m = re.search(r'\{[\s\S]*\}', content)
+        if m:
+            try:
+                return json.loads(m.group(0))
+            except json.JSONDecodeError:
+                pass
+        return None
